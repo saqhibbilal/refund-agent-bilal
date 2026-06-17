@@ -33,7 +33,7 @@ def refund_request_factory():
     def _factory(
         order_id: str,
         *,
-        as_of_date: date = date(2025, 5, 30),
+        as_of_date: date = date(2026, 6, 17),
         item_skus: list[str] | None = None,
         requested_amount_cents: int | None = None,
         customer_email: str | None = None,

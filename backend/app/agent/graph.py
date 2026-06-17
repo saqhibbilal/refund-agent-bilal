@@ -24,8 +24,19 @@ def build_agent_graph(
     policy: PolicyEngine,
     llm: BaseChatModel,
     as_of_date: date,
+    *,
+    active_customer_id: str | None = None,
+    allowed_customer_ids: set[str] | None = None,
+    explicit_order_ids: set[str] | None = None,
+    current_user_message: str = "",
 ):
-    context = ToolExecutionContext(trace_events=[])
+    context = ToolExecutionContext(
+        trace_events=[],
+        active_customer_id=active_customer_id,
+        allowed_customer_ids=allowed_customer_ids or set(),
+        explicit_order_ids=explicit_order_ids or set(),
+        current_user_message=current_user_message,
+    )
     toolkit = AgentToolkit(crm=crm, policy=policy, context=context, as_of_date=as_of_date)
 
     graph = StateGraph(AgentState)
