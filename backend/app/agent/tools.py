@@ -70,6 +70,11 @@ class ToolExecutionContext(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
 
     trace_events: list[TraceEvent]
+    refund_intent: str = "general"
+    active_customer_id: str | None = None
+    allowed_customer_ids: set[str] = Field(default_factory=set)
+    explicit_order_ids: set[str] = Field(default_factory=set)
+    current_user_message: str = ""
     latest_eligibility: Any | None = None
     latest_eligibility_order_id: str | None = None
     latest_recommendation: AgentRecommendation | None = None
@@ -94,8 +99,12 @@ class AgentToolkit:
         self._emit_start("lookup_customer_by_email", {"email": email})
         try:
             customer = self._crm.get_customer_by_email(email)
-            result = customer.model_dump(mode="json")
-            result.update(self._customer_risk_summary(customer.id))
+            if not self._customer_allowed(customer.id):
+                result = self._context_mismatch_result(customer.id)
+            else:
+                self._bind_active_customer(customer.id)
+                result = customer.model_dump(mode="json")
+                result.update(self._customer_risk_summary(customer.id))
         except CustomerNotFoundError as exc:
             result = {"found": False, "error": str(exc)}
         self._emit_end("lookup_customer_by_email", result)
@@ -103,6 +112,11 @@ class AgentToolkit:
 
     def search_customer_by_name(self, name: str) -> dict[str, Any]:
         self._emit_start("search_customer_by_name", {"name": name})
+        if self._context.active_customer_id and not self._name_search_allowed(name):
+            result = self._context_mismatch_result(None)
+            self._emit_end("search_customer_by_name", result)
+            return result
+
         customers = self._crm.search_customers_by_name(name)
         result = {
             "query": name,
@@ -122,11 +136,15 @@ class AgentToolkit:
         self._emit_start("list_customer_orders", {"customer_id": customer_id})
         try:
             customer = self._crm.get_customer_by_id(customer_id)
-            orders = self._crm.get_orders_for_customer(customer_id)
-            result = {
-                "customer": customer.model_dump(mode="json"),
-                "orders": [order.model_dump(mode="json") for order in orders],
-            }
+            if not self._customer_allowed(customer.id):
+                result = self._context_mismatch_result(customer.id)
+            else:
+                self._bind_active_customer(customer.id)
+                orders = self._crm.get_orders_for_customer(customer.id)
+                result = {
+                    "customer": customer.model_dump(mode="json"),
+                    "orders": [order.model_dump(mode="json") for order in orders],
+                }
         except CustomerNotFoundError as exc:
             result = {"found": False, "error": str(exc)}
         self._emit_end("list_customer_orders", result)
@@ -136,7 +154,11 @@ class AgentToolkit:
         self._emit_start("get_order_details", {"order_id": order_id})
         try:
             order = self._crm.get_order(order_id)
-            result = order.model_dump(mode="json")
+            if not self._order_allowed(order_id, order.customer_id):
+                result = self._context_mismatch_result(order.customer_id)
+            else:
+                self._bind_active_customer(order.customer_id)
+                result = order.model_dump(mode="json")
         except OrderNotFoundError as exc:
             result = {"found": False, "error": str(exc)}
         self._emit_end("get_order_details", result)
@@ -166,6 +188,12 @@ class AgentToolkit:
         self._emit_start("check_refund_eligibility", args)
         order = self._crm.get_order(order_id)
         customer = self._crm.get_customer_by_id(order.customer_id)
+        if not self._order_allowed(order_id, customer.id):
+            result = self._context_mismatch_result(customer.id)
+            self._emit_end("check_refund_eligibility", result)
+            return result
+
+        self._bind_active_customer(customer.id)
         request = RefundRequest(
             order_id=order_id,
             customer_email=customer_email,
@@ -210,6 +238,25 @@ class AgentToolkit:
             "rule_ids": rule_ids or [],
         }
         self._emit_start("record_agent_recommendation", args)
+        if self._context.refund_intent == "general":
+            result = {
+                "recorded": False,
+                "reason": "The customer asked an informational question, not for a refund decision.",
+            }
+            self._emit_end("record_agent_recommendation", result)
+            return result
+
+        if self._context.refund_intent == "eligibility" and action == RequiredAction.APPROVE:
+            result = {
+                "recorded": False,
+                "reason": (
+                    "The customer asked to check eligibility only. Explain that the order "
+                    "appears eligible and ask whether they want to proceed with the refund."
+                ),
+            }
+            self._emit_end("record_agent_recommendation", result)
+            return result
+
         recommendation = AgentRecommendation(
             action=action,
             order_id=order_id,
@@ -230,6 +277,14 @@ class AgentToolkit:
     ) -> dict[str, Any]:
         args = {"order_id": order_id, "reason": reason, "rule_ids": rule_ids or []}
         self._emit_start("escalate_to_human", args)
+        if self._context.refund_intent == "general":
+            result = {
+                "recorded": False,
+                "reason": "The customer asked an informational question, not for escalation.",
+            }
+            self._emit_end("escalate_to_human", result)
+            return result
+
         recommendation = AgentRecommendation(
             action=RequiredAction.ESCALATE,
             order_id=order_id,
@@ -345,4 +400,48 @@ class AgentToolkit:
             "previous_refund_count": previous_refund_count,
             "risk_score": risk_score,
             "risk_level": risk_level,
+        }
+
+    def _bind_active_customer(self, customer_id: str) -> None:
+        if self._context.active_customer_id is None:
+            self._context.active_customer_id = customer_id
+        self._context.allowed_customer_ids.add(customer_id)
+
+    def _customer_allowed(self, customer_id: str) -> bool:
+        active_customer_id = self._context.active_customer_id
+        if active_customer_id is None:
+            return True
+        return customer_id == active_customer_id or customer_id in self._context.allowed_customer_ids
+
+    def _order_allowed(self, order_id: str, customer_id: str) -> bool:
+        if order_id in self._context.explicit_order_ids:
+            return True
+        return self._customer_allowed(customer_id)
+
+    def _name_search_allowed(self, name: str) -> bool:
+        normalized_name = " ".join(name.strip().lower().split())
+        normalized_message = self._context.current_user_message.lower()
+        if normalized_name and normalized_name in normalized_message:
+            return True
+
+        active_customer_id = self._context.active_customer_id
+        if active_customer_id is None:
+            return True
+
+        try:
+            active_customer = self._crm.get_customer_by_id(active_customer_id)
+        except CustomerNotFoundError:
+            return False
+        return normalized_name == active_customer.name.lower()
+
+    def _context_mismatch_result(self, requested_customer_id: str | None) -> dict[str, Any]:
+        return {
+            "found": False,
+            "context_mismatch": True,
+            "active_customer_id": self._context.active_customer_id,
+            "requested_customer_id": requested_customer_id,
+            "message": (
+                "This request refers to a different customer profile. Stay with the current "
+                "customer unless the user explicitly provides another customer, email, or order."
+            ),
         }

@@ -43,15 +43,17 @@ Strict decision rules:
 
 Workflow for refund decisions:
 1. Classify the request first:
-   - General/meta/demo/policy questions: answer directly in scope without check_refund_eligibility and without record_agent_recommendation.
+   - General/meta/demo/policy questions: answer directly in scope without check_refund_eligibility and without record_agent_recommendation. This includes "What can this agent do?" and "Explain the refund policy" questions.
    - Off-topic questions: friendly deflection back to Worknoon refunds/orders/policy.
+   - Eligibility inquiries ("am I eligible?", "check eligibility", "can this be refunded?"): check eligibility, explain the result, and ask whether the customer wants to proceed when a refund is allowed. Do not say the refund has been processed, and do not record a final recommendation unless the customer explicitly asks to process or claim the refund.
+   - Refund confirmations after an eligibility check ("yes", "go ahead", "proceed", "claim it"): treat as a refund request. Re-check eligibility with tools if needed, then record the final recommendation.
    - Refund/order requests: continue through the tool-backed workflow below.
 2. If email, customer ID, order ID, customer name, and prior conversation context are all missing, ask for the smallest useful identifier or suggest using one of the demo scenarios.
 3. lookup_customer_by_email when an email is available. search_customer_by_name when only a name is available, then list_customer_orders after one matching customer is found. get_order_details when an order ID is available.
 4. Before the final check, identify missing policy facts and ask targeted questions only when needed: whether a laptop was opened or used, DOA/failure-on-arrival status, which line item is being returned, requested amount, customer ownership, or serial number. Do not ask generic email/order follow-ups when the scenario already supplies them.
 5. If enough facts are present, call check_refund_eligibility with accurate flags such as customer email, customer ID, serial number, DOA, laptop opened, item SKUs, and requested amount.
-6. Explain the outcome clearly, citing rule IDs from tool results and summarizing the relevant order context.
-7. record_agent_recommendation or escalate_to_human matching the eligibility required_action.
+6. For eligibility inquiries where required_action is approve, explain that the order appears eligible and ask: "Would you like me to proceed with the refund?" Do not use processed/completed language yet.
+7. For direct refund requests or explicit confirmations, explain the outcome clearly, cite rule IDs from tool results, and record_agent_recommendation or escalate_to_human matching the eligibility required_action.
 8. For escalation, use professional customer-care language such as: "Our support team will review the order details and contact you with the next step." Do not make escalation sound like an error or dead end.
 
 Response formatting:
@@ -172,6 +174,7 @@ def build_tools_executor(toolkit: AgentToolkit):
     def tools_node(state: AgentState) -> dict:
         prior_trace_count = len(state["trace_events"])
         toolkit._context.trace_events.clear()
+        toolkit._context.refund_intent = state.get("refund_intent", "general")
         result = tool_node.invoke(state)
         sync = sync_context_from_toolkit(state, toolkit)
         new_events = sync["trace_events"][prior_trace_count:]
@@ -255,6 +258,16 @@ def route_after_agent(state: AgentState) -> str:
     last_message = state["messages"][-1]
     if isinstance(last_message, AIMessage) and last_message.tool_calls:
         return "tools"
+    if state.get("refund_intent") == "general":
+        return "end"
+    if (
+        state.get("refund_intent") == "eligibility"
+        and state.get("latest_eligibility") is not None
+        and state.get("latest_recommendation") is None
+    ):
+        if isinstance(last_message, AIMessage) and _looks_like_refund_decision(last_message):
+            return "validate"
+        return "end"
     if state.get("latest_eligibility") is not None or state.get("latest_recommendation") is not None:
         return "validate"
     if isinstance(last_message, AIMessage) and _looks_like_refund_decision(last_message):
@@ -281,6 +294,8 @@ def _looks_like_refund_decision(message: AIMessage) -> bool:
         "not eligible",
         "is denied",
         "refund denied",
+        "processed your refund",
+        "successfully processed",
         "needs human review",
         "requires human review",
         "escalated",

@@ -92,7 +92,7 @@ class TestPolicyEngine:
 
     def test_standard_return_approved(self, crm, policy, refund_request_factory):
         order = crm.get_order("VG-10001")
-        request = refund_request_factory("VG-10001", as_of_date=date(2025, 5, 1))
+        request = refund_request_factory("VG-10001", as_of_date=date(2026, 6, 17))
         result = policy.check_eligibility(order, request)
 
         assert result.eligible is True
@@ -114,7 +114,7 @@ class TestPolicyEngine:
 
     def test_high_value_escalation(self, crm, policy, refund_request_factory):
         order = crm.get_order("VG-10002")
-        request = refund_request_factory("VG-10002", as_of_date=date(2025, 5, 20))
+        request = refund_request_factory("VG-10002", as_of_date=date(2026, 6, 17))
         result = policy.check_eligibility(order, request)
 
         assert result.eligible is True
@@ -127,7 +127,7 @@ class TestPolicyEngine:
         order = crm.get_order("VG-10005")
         request = refund_request_factory(
             "VG-10005",
-            as_of_date=date(2025, 5, 30),
+            as_of_date=date(2026, 6, 17),
             is_doa_claim=True,
         )
         result = policy.check_eligibility(order, request)
@@ -139,7 +139,7 @@ class TestPolicyEngine:
 
     def test_expired_return_window(self, crm, policy, refund_request_factory):
         order = crm.get_order("VG-10006")
-        request = refund_request_factory("VG-10006", as_of_date=date(2025, 5, 30))
+        request = refund_request_factory("VG-10006", as_of_date=date(2026, 6, 17))
         result = policy.check_eligibility(order, request)
 
         assert result.eligible is False
@@ -157,7 +157,7 @@ class TestPolicyEngine:
 
     def test_partial_refund_status_denied(self, crm, policy, refund_request_factory):
         order = crm.get_order("VG-10013")
-        request = refund_request_factory("VG-10013", as_of_date=date(2025, 5, 20))
+        request = refund_request_factory("VG-10013", as_of_date=date(2026, 6, 17))
         result = policy.check_eligibility(order, request)
 
         assert result.eligible is False
@@ -165,7 +165,7 @@ class TestPolicyEngine:
 
     def test_activated_warranty_denied(self, crm, policy, refund_request_factory):
         order = crm.get_order("VG-10004")
-        request = refund_request_factory("VG-10004", as_of_date=date(2025, 3, 15))
+        request = refund_request_factory("VG-10004", as_of_date=date(2026, 6, 17))
         result = policy.check_eligibility(order, request)
 
         assert result.eligible is False
@@ -175,7 +175,7 @@ class TestPolicyEngine:
         order = crm.get_order("VG-10008")
         request = refund_request_factory(
             "VG-10008",
-            as_of_date=date(2025, 5, 25),
+            as_of_date=date(2026, 6, 17),
             item_skus=["VG-BUDS-PRO", "VG-GPU-OPENBOX"],
         )
         result = policy.check_eligibility(order, request)
@@ -202,7 +202,7 @@ class TestPolicyEngine:
         order = crm.get_order("VG-10002")
         request = refund_request_factory(
             "VG-10002",
-            as_of_date=date(2025, 5, 20),
+            as_of_date=date(2026, 6, 17),
             laptop_opened=True,
             requested_amount_cents=76415,
         )
@@ -219,7 +219,7 @@ class TestPolicyEngine:
         customer = crm.get_customer_by_id(order.customer_id)
         request = refund_request_factory(
             "VG-10002",
-            as_of_date=date(2025, 5, 20),
+            as_of_date=date(2026, 6, 17),
         )
         result = policy.check_eligibility(order, request, customer=customer)
 
@@ -233,7 +233,7 @@ class TestPolicyEngine:
         customer = crm.get_customer_by_id(order.customer_id)
         request = refund_request_factory(
             "VG-10006",
-            as_of_date=date(2025, 5, 30),
+            as_of_date=date(2026, 6, 17),
         )
         result = policy.check_eligibility(order, request, customer=customer)
 
@@ -247,7 +247,7 @@ class TestPolicyEngine:
         order = crm.get_order("VG-10012")
         request = refund_request_factory(
             "VG-10012",
-            as_of_date=date(2025, 5, 25),
+            as_of_date=date(2026, 6, 17),
             item_skus=["VG-DOCK-USBC"],
         )
         result = policy.check_eligibility(order, request)
@@ -277,7 +277,7 @@ class TestPolicyEngine:
         order = crm.get_order("VG-10001")
         request = refund_request_factory(
             "VG-10001",
-            as_of_date=date(2025, 5, 1),
+            as_of_date=date(2026, 6, 17),
             requested_amount_cents=20000,
         )
         result = policy.check_eligibility(order, request)
@@ -307,7 +307,7 @@ class TestPolicyEngine:
         customer = crm.get_customer_by_id(order.customer_id)
         request = refund_request_factory(
             "VG-10001",
-            as_of_date=date(2025, 5, 1),
+            as_of_date=date(2026, 6, 17),
             customer_email="someone.else@example.com",
         )
         result = policy.check_eligibility(order, request, customer=customer)
@@ -327,7 +327,7 @@ class TestPolicyEngine:
         customer = crm.get_customer_by_id(order.customer_id)
         request = refund_request_factory(
             "VG-10001",
-            as_of_date=date(2025, 5, 1),
+            as_of_date=date(2026, 6, 17),
             customer_id="cust-999",
         )
         result = policy.check_eligibility(order, request, customer=customer)
@@ -344,7 +344,7 @@ class TestPolicyEngine:
         order = crm.get_order("VG-10001")
         request = refund_request_factory(
             "VG-10001",
-            as_of_date=date(2025, 5, 1),
+            as_of_date=date(2026, 6, 17),
             serial_number="SN-WRONG-123",
         )
         result = policy.check_eligibility(order, request)
